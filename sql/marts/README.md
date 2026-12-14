@@ -234,5 +234,8 @@ snapshot; the two are not additive.
 
 Single row as of build time: AR total and aging buckets (current, 1–30,
 31–60, 61–90, 90+ days past due; no due date counts as current), AP total
-and overdue, and invoiced/collected flows over the trailing 30/90 days.
+and overdue, unapplied vendor credits and net AP (bills less credits, the
+figure QuickBooks' balance sheet shows), and invoiced/collected flows over
+the trailing 30/90 days. Records deleted in QuickBooks are excluded (see
+`staging.stg_qbo__deleted`).
 Balances are current-state in QBO, so the table is rebuilt, not accumulated.

@@ -12,6 +12,15 @@ on:
         description: Ignore watermarks and pull everything
         type: boolean
         default: false
+      reconcile_deletes:
+        description: >
+          Instead of the nightly pull, look up every bill, invoice, payment and
+          other transaction the warehouse holds and find the ones deleted in
+          QuickBooks. report lists them in the run summary and writes nothing;
+          apply tombstones them in raw_qbo. Run report first.
+        type: choice
+        options: [none, report, apply]
+        default: none
 
 concurrency:
   group: ingest-qbo-${{ inputs.client || 'livewire' }}
@@ -45,9 +54,10 @@ jobs:
         env:
           CLIENT: ${{ inputs.client || 'livewire' }}
           FULL_REFRESH: ${{ inputs.full_refresh == true && '--full-refresh' || '' }}
+          RECONCILE: ${{ (inputs.reconcile_deletes == 'report' || inputs.reconcile_deletes == 'apply') && format('--reconcile-deletes={0}', inputs.reconcile_deletes) || '' }}
         run: >
           python -m pipelines.qbo.ingest
-          --client "$CLIENT" $FULL_REFRESH
+          --client "$CLIENT" $FULL_REFRESH $RECONCILE
 
   # Nothing told anyone when this broke. See .github/workflows/alert.yml.
   alert:

@@ -180,9 +180,12 @@ QBO = {
     "minorversion": "75",
     # Purchase is money out that is not a vendor bill: card charges, checks,
     # cash. Without it, spend by account only sees what was invoiced to us.
+    # VendorCredit (2026-12-14): an unapplied vendor credit lowers A/P on
+    # QuickBooks' balance sheet, so open bills alone overstate what we owe.
     "entities": [
         "Customer", "Vendor", "Item", "Account",
         "Estimate", "Invoice", "Bill", "Payment", "PurchaseOrder", "Purchase",
+        "VendorCredit",
     ],
     "id_field": "Id",
     "modified_field": "MetaData.LastUpdatedTime",

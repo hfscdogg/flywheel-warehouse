@@ -4,6 +4,8 @@
 --
 -- AR aging buckets by days past due on open invoice balances; an invoice
 -- with no due date counts as current. AP mirrors it for open vendor bills.
+-- ap_net takes off vendor credits not yet applied, which is how QuickBooks'
+-- balance sheet states A/P; ap_total is the open bills alone.
 -- Flow columns (invoiced/collected) use transaction dates.
 --
 -- Column meanings are declared at the end of this file (ALTER COLUMN ...
@@ -26,6 +28,11 @@ open_bills AS (
   SELECT balance,
          DATE_DIFF(CURRENT_DATE(), due_date, DAY) AS days_past_due
   FROM staging.stg_qbo__bills
+  WHERE COALESCE(balance, 0) > 0
+),
+open_vendor_credits AS (
+  SELECT balance
+  FROM staging.stg_qbo__vendor_credits
   WHERE COALESCE(balance, 0) > 0
 ),
 invoiced AS (
@@ -54,6 +61,9 @@ SELECT
   (SELECT COALESCE(SUM(balance), 0) FROM open_bills) AS ap_total,
   (SELECT COALESCE(SUM(balance), 0) FROM open_bills
     WHERE days_past_due > 0) AS ap_overdue,
+  (SELECT COALESCE(SUM(balance), 0) FROM open_vendor_credits) AS ap_vendor_credits,
+  (SELECT COALESCE(SUM(balance), 0) FROM open_bills)
+    - (SELECT COALESCE(SUM(balance), 0) FROM open_vendor_credits) AS ap_net,
   (SELECT COALESCE(SUM(amount), 0) FROM invoiced
     WHERE txn_date >= DATE_SUB(CURRENT_DATE(), INTERVAL 30 DAY)) AS invoiced_last_30d,
   (SELECT COALESCE(SUM(amount), 0) FROM invoiced
@@ -87,9 +97,13 @@ ALTER TABLE marts.kpi_cash ALTER COLUMN ar_over_90
 ALTER TABLE marts.kpi_cash ALTER COLUMN ar_overdue_invoices
   SET OPTIONS (description = "Count of open customer invoices past their due date.");
 ALTER TABLE marts.kpi_cash ALTER COLUMN ap_total
-  SET OPTIONS (description = "Total open vendor bill balances (accounts payable), USD.");
+  SET OPTIONS (description = "Total open vendor bill balances, USD, before vendor credits. For A/P as QuickBooks' balance sheet shows it, use ap_net.");
 ALTER TABLE marts.kpi_cash ALTER COLUMN ap_overdue
   SET OPTIONS (description = "Portion of ap_total that is past due, USD.");
+ALTER TABLE marts.kpi_cash ALTER COLUMN ap_vendor_credits
+  SET OPTIONS (description = "Vendor credits not yet applied to a bill, USD: money vendors owe back, which lowers what we owe.");
+ALTER TABLE marts.kpi_cash ALTER COLUMN ap_net
+  SET OPTIONS (description = "Accounts payable as QuickBooks' balance sheet states it: ap_total less ap_vendor_credits, USD. The number to tie to the QBO A/P balance.");
 ALTER TABLE marts.kpi_cash ALTER COLUMN invoiced_last_30d
   SET OPTIONS (description = "Sum of customer invoices dated in the last 30 days, by transaction date, USD.");
 ALTER TABLE marts.kpi_cash ALTER COLUMN invoiced_last_90d

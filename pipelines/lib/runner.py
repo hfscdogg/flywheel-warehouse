@@ -9,7 +9,7 @@ from . import config, util
 log = logging.getLogger("flywheel.ingest")
 
 
-def parse_args(source_name):
+def parse_args(source_name, extra_args=None):
     p = argparse.ArgumentParser(description=f"Ingest {source_name} into raw_{source_name}")
     p.add_argument("--client", default="livewire", help="client slug (clients/<slug>/)")
     p.add_argument("--full-refresh", action="store_true",
@@ -18,12 +18,14 @@ def parse_args(source_name):
                    help="stop each entity after N records (smoke runs)")
     p.add_argument("--dry-run", action="store_true",
                    help="print the plan; no network, no GCP")
+    if extra_args:
+        extra_args(p)  # a source's own flags (QBO: --reconcile-deletes)
     return p.parse_args()
 
 
-def setup(source_name, entities):
+def setup(source_name, entities, extra_args=None):
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    args = parse_args(source_name)
+    args = parse_args(source_name, extra_args)
     cfg = config.load_client(args.client)
     dataset = cfg.raw_dataset_for(source_name)
     if dataset is None:
