@@ -45,6 +45,15 @@ the 09:15 transform), manually triggerable via `workflow_dispatch`, one
   secret, as `ingest-dtools` does on D-Tools v2's, which Entra rotates the
   same way). This is why
   credentials live in Secret Manager, not GitHub.
+- **QBO deletions never appear in a query.** A record deleted in QuickBooks
+  just stops coming back, so the warehouse used to keep its last version
+  (a deleted bill stayed open). Each nightly run now asks the change data
+  capture endpoint for deletions (it looks back at most 30 days) and lands a
+  tombstone (`status: Deleted`) in the entity's raw table; every `stg_qbo__`
+  model drops a record whose newest version is a tombstone, and
+  `stg_qbo__deleted` lists them. For anything older, run ingest-qbo by hand
+  with `reconcile_deletes: report` (lists what QuickBooks no longer has,
+  writes nothing), then `apply`.
 - **Zoho data centers.** The token endpoint depends on the tenant's region
   (`ZOHO_ACCOUNTS_HOST`, default `accounts.zoho.com`); record calls follow
   the `api_domain` the token response returns.

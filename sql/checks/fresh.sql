@@ -89,6 +89,11 @@ WITH loaded AS (
          'raw_qbo.bill' AS raw_table
   FROM staging.stg_qbo__bills
   UNION ALL
+  SELECT 'stg_qbo__vendor_credits' AS table_name, 3 AS max_age_days,
+         CAST(NULL AS STRING) AS drop_prefix, MAX(loaded_at) AS newest,
+         'raw_qbo.vendorcredit' AS raw_table
+  FROM staging.stg_qbo__vendor_credits
+  UNION ALL
   SELECT 'stg_qbo__customers' AS table_name, 3 AS max_age_days,
          CAST(NULL AS STRING) AS drop_prefix, MAX(loaded_at) AS newest,
          'raw_qbo.customer' AS raw_table

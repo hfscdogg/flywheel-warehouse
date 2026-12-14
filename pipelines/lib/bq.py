@@ -115,6 +115,43 @@ def latest_payloads(bq, cfg, dataset, name):
     return out
 
 
+def qbo_live_records(bq, cfg, dataset, name):
+    """{_source_id: summary} for every QuickBooks record whose newest landed
+    version is not a deletion tombstone; {} if the table is absent.
+
+    Ordered exactly as the staging models order (newest source-side change,
+    then newest load), so "live here" means what staging would show. The
+    summary is only what a person needs to recognise the record in a report:
+    doc number, date, who, total and open balance.
+    """
+    table_id = f"{cfg.project_id}.{dataset}.{name}"
+    sql = f"""
+        SELECT
+          _source_id,
+          JSON_VALUE(payload, '$.DocNumber') AS doc_number,
+          JSON_VALUE(payload, '$.TxnDate') AS txn_date,
+          COALESCE(JSON_VALUE(payload, '$.VendorRef.name'),
+                   JSON_VALUE(payload, '$.CustomerRef.name'),
+                   JSON_VALUE(payload, '$.EntityRef.name')) AS party,
+          JSON_VALUE(payload, '$.TotalAmt') AS total,
+          JSON_VALUE(payload, '$.Balance') AS balance
+        FROM `{table_id}`
+        WHERE _source_id IS NOT NULL
+        QUALIFY ROW_NUMBER() OVER (
+          PARTITION BY _source_id
+          ORDER BY _modified_at DESC NULLS LAST, _loaded_at DESC) = 1
+          AND IFNULL(JSON_VALUE(payload, '$.status'), '') != 'Deleted'
+    """
+    try:
+        rows = list(bq.query(sql).result())
+    except NotFound:
+        return {}  # landing table absent (entity never ingested)
+    return {row._source_id: {
+        "doc_number": row.doc_number, "txn_date": row.txn_date,
+        "party": row.party, "total": row.total, "balance": row.balance,
+    } for row in rows}
+
+
 def set_watermark(bq, cfg, dataset, entity, watermark_iso, run_id, recorded_at):
     table_id = ensure_table(bq, cfg, dataset, STATE_TABLE, STATE_SCHEMA)
     load_rows(bq, table_id, [{

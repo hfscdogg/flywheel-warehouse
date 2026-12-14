@@ -14,6 +14,8 @@ WITH latest AS (
     PARTITION BY _source_id
     ORDER BY _modified_at DESC NULLS LAST, _loaded_at DESC
   ) = 1
+  -- Newest version is a deletion tombstone: the record is gone from QBO.
+  AND IFNULL(JSON_VALUE(payload, '$.status'), '') != 'Deleted'
 )
 SELECT
   _source_id                                                    AS vendor_id,

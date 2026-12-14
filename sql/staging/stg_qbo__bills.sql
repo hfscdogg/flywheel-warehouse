@@ -3,7 +3,7 @@
 -- Source: raw_qbo.bill (append-only; payload = full QBO v3 record).
 CREATE OR REPLACE TABLE staging.stg_qbo__bills
 OPTIONS (description = """
-QuickBooks vendor bills, one row per bill: who we owe, how much, when due, and what is still unpaid. This is the HEADER only; what the bill was for is on its lines in stg_qbo__bill_lines. Amounts USD.
+QuickBooks vendor bills, one row per bill: who we owe, how much, when due, and what is still unpaid. This is the HEADER only; what the bill was for is on its lines in stg_qbo__bill_lines. Amounts USD. Bills deleted in QuickBooks are left out (they are listed in stg_qbo__deleted); voided bills stay, with a zero balance. Open bills less open vendor credits (stg_qbo__vendor_credits) is A/P as QuickBooks reports it.
 """)
 AS
 WITH latest AS (
@@ -14,6 +14,8 @@ WITH latest AS (
     PARTITION BY _source_id
     ORDER BY _modified_at DESC NULLS LAST, _loaded_at DESC
   ) = 1
+  -- Newest version is a deletion tombstone: the record is gone from QBO.
+  AND IFNULL(JSON_VALUE(payload, '$.status'), '') != 'Deleted'
 )
 SELECT
   _source_id                                                  AS bill_id,
