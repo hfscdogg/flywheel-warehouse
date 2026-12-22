@@ -10,9 +10,11 @@ same table as an upload of that format, so staging and the marts cannot tell
 the two routes apart.
 
 A file loads once per content checksum (raw_vendor.drivedrop_files). A file
-that parses to nothing is recorded and fails the run, the rule the bucket
-follows: every format here is a roster or an invoice, and a real one is
-never empty.
+that parses to nothing, or that the parser refuses, is recorded with the
+reason and fails the run, the rule the bucket follows: every format here is a
+roster or an invoice, and a real one is never empty. The other files still
+load: one $15 invoice in a new layout held up every Parasol file behind it
+from 2026-12-09 to 2026-12-22.
 
 Env / client.env:
   DRIVE_DROPS  "<format>=<folder id> ...", e.g. "parasol/invoice=1ySe…".
@@ -57,6 +59,29 @@ def plan(files, loaded):
     return to_load, skipped
 
 
+def read(data, f, fmt_key):
+    """(records, the file's row for drivedrop_files). Never raises on a file
+    the parser refuses, so the files after it still load."""
+    info = {"key": file_key(f), "format": fmt_key, "file": f["name"],
+            "file_id": f["id"], "modified_at": f.get("modifiedTime")}
+    try:
+        records = tabular.parse(data, f["name"], fmt_key)
+        problem = None if records else "parsed to no rows; is it the right report?"
+        period = tabular.invoice_period(data, fmt_key)
+    except ValueError as e:
+        records, problem, period = [], str(e), None
+    info.update(rows=len(records), ok=bool(records))
+    if period:
+        info["period"] = period
+        # On the rows too, so staging keeps the newest month's figures even
+        # when an older invoice arrives late.
+        for r in records:
+            r["INVOICE_PERIOD"] = period
+    if problem:
+        info["problem"] = problem
+    return records, info
+
+
 def loaded_keys(bq, cfg, dataset):
     try:
         return {r[0] for r in bq.query(
@@ -91,18 +116,13 @@ def main():
         for name, why in skipped:
             log.info("%s: skip %s: %s", fmt_key, name, why)
         for f in to_load:
-            records = tabular.parse(download(session, f["id"]), f["name"], fmt_key)
-            info = {"key": file_key(f), "format": fmt_key, "file": f["name"],
-                    "file_id": f["id"], "modified_at": f.get("modifiedTime"),
-                    "rows": len(records), "ok": bool(records)}
-            n = 0
+            records, info = read(download(session, f["id"]), f, fmt_key)
             if records:
                 n = runner.land(bq_mod, bq, cfg, dataset, table, records,
                                 tabular.id_column(fmt_key), None, run_id)
                 log.info("%s: %s → %d rows in %s", fmt_key, f["name"], n, table)
             else:
-                log.error("%s: %s parsed to no rows; is it the right report?",
-                          fmt_key, f["name"])
+                log.error("%s: %s: %s", fmt_key, f["name"], info["problem"])
                 failed.append(f["name"])
             runner.land(bq_mod, bq, cfg, dataset, FILES, [info], "key",
                         "modified_at", run_id)

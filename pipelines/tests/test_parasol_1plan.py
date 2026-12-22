@@ -109,5 +109,31 @@ class OnePlanInvoice(unittest.TestCase):
             self.parse(invoice(ENHANCED, ESSENTIAL, essential_subtotal="27.98"))
 
 
+class DecemberLayouts(unittest.TestCase):
+    """What the December 2026 invoices printed that October's did not."""
+
+    def test_an_account_with_no_label_takes_its_location(self):
+        # "Hopper, Grace*" with no "| label": eight of 111 lines in December.
+        bare = account("Alan Turing", "Lake House", "1 Enigma Rd, Mineral, VA, 23117", "Turing, Alan*", "13.99")
+        turing = tabular.parse(invoice(ENHANCED, [bare]), "IN0000001.pdf", "parasol/invoice")[2]
+        self.assertEqual((turing["SUBSCRIBER"], turing["LABEL"], turing["STREET"]),
+                         ("Turing, Alan", "Lake House", "1 Enigma Rd"))
+
+    def test_a_plan_bought_on_its_own_is_one_account(self):
+        data = pdf(HEADER + ["SERVICE DETAIL", "IN0000001", "Select, 1-year monthly", "1 x 15.00  |  PAR-SEL-1Y",
+                             "CLIENT, LOCATION & SERVICE ADDRESS", "COVERAGE", "AMOUNT",
+                             "Ada Lovelace*", "Home", "12 Analytical Way, Richmond, VA, 23226",
+                             "8 Dec 2026 to 7 Jan 2027", "15.00", "Select, 1-year monthly subtotal", "15.00"])
+        [row] = tabular.parse(data, "IN0000001.pdf", "parasol/invoice")
+        self.assertEqual((row["SUBSCRIBER"], row["TIER"], row["RATE"]),
+                         ("Ada Lovelace", "Select, 1-year monthly", "15.00"))
+        self.assertIsNone(tabular.invoice_period(data, "parasol/invoice"))
+
+    def test_the_month_billed(self):
+        data = pdf(HEADER + ["Billing period", "1-31 December 2026"])
+        self.assertEqual(tabular.invoice_period(data, "parasol/invoice"), "2026-12")
+        self.assertIsNone(tabular.invoice_period(data, "securitycentral/recurring"))
+
+
 if __name__ == "__main__":
     unittest.main()

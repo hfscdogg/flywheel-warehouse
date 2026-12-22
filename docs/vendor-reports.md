@@ -99,6 +99,46 @@ before the change. The October invoice (IN2129859) parses to 283 accounts,
 monthly email may come from a different sender than accounting@getparasol.com:
 if the Apps Script stops saving it, add the new sender to its Parasol rule.
 
+**December 2026 added two layouts**, both now read: accounts whose OVRC line
+has no "| label", and a separate small invoice for a plan bought on its own
+("1 x 15.00", with a coverage period where the OVRC account would be). A file
+the parser refuses is recorded with its reason in `raw_vendor.drivedrop_files`
+and fails the run, and the files after it still load.
+
+## When a statement does not arrive
+
+The same Apps Script checks every morning at about 6, after it has saved
+whatever came in. Saving searches all mail **including Trash and Spam**; the
+November 2026 statement was missed because the emailed copy had been deleted
+and a plain Gmail search skips Trash.
+
+| | Security Central statement | Parasol invoice |
+|---|---|---|
+| Due | the 25th | the 10th, once the card is charged |
+| Vendor is asked from | 7 days later | 10 days later (a declined card is retried on days 3 and 7) |
+| Asked at | accounting@security-central.com | accounting@getparasol.com |
+
+A vendor is written to only when the document is in none of these places: the
+mail, the Drive folder, the accounting team's own copies in Drive, the
+warehouse. The Livewire COO is copied and replies go to ap@. It goes out on workdays,
+again after 10 days, and three times at most.
+
+Everything else is ours to fix and goes to the script's owner, once per
+problem, never to the vendor: a file saved to Drive that the warehouse has not
+loaded in 3 days, an email from the vendor with a PDF no rule recognised, a
+copy only the accounting team has, a declined card, or three requests with no
+answer. If the warehouse does not answer, no vendor is written to that day.
+
+Not covered: Alarm.com, which comes by API, and Security Central's Recurring
+report, which is no longer needed.
+
+**Turning it on.** Paste the script over the installed copy, add the BigQuery
+advanced service (Services +), run `checkVendorDocuments` once and approve the
+access it asks for. Vendor emails then go to the owner only, marked as
+samples, until someone runs `goLive()`. `pause()` goes back to samples. It
+runs on Google's side and calls no paid service; its two small warehouse
+queries a day are within BigQuery's free allowance.
+
 ### What each account costs
 
 All three vendors bill per account, and each publishes its prices in a
