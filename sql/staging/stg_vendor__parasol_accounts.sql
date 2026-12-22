@@ -20,7 +20,11 @@ WITH latest AS (
   FROM raw_vendor.parasol_accounts
   WHERE _source_id IS NOT NULL
   QUALIFY ROW_NUMBER() OVER (
-    PARTITION BY _source_id ORDER BY _loaded_at DESC
+    -- The month billed for before the load time, so an older invoice that
+    -- arrives late does not replace a newer one's rate. Rows landed before
+    -- 2026-12 carry no month and sort last.
+    PARTITION BY _source_id
+    ORDER BY COALESCE(JSON_VALUE(payload, '$.INVOICE_PERIOD'), '') DESC, _loaded_at DESC
   ) = 1
 ),
 fields AS (

@@ -12,6 +12,7 @@ import io
 import re
 import xml.etree.ElementTree as ET
 import zipfile
+from datetime import datetime
 
 from . import pdftext
 
@@ -163,21 +164,57 @@ _NAME_ICONS = re.compile(r"[y+]{1,3}(?=\s*\||\s*$)")
 # had on the old invoice. The parse reconciles every tier against the
 # document's own count and subtotal and raises on any difference, so a layout
 # it misreads lands nothing rather than an audit short of accounts.
-_1PLAN_TIER = re.compile(r"^(\d+) services\s*\|\s*(\d+\.\d\d) each\s*\|\s*(\S+)$")
-_1PLAN_SUBTOTAL = re.compile(r"^(\w[\w ]*) subtotal$")
+#
+# December 2026 brought two variations. An account may have no "| label" on
+# its OVRC line ("Lovelace, Ada*"), so the OVRC run is whatever follows the
+# address. And a plan bought on its own ("Select, 1-year monthly") is billed
+# on a separate invoice, dated the day it renews: its heading reads
+# "1 x 15.00 | SKU" and a coverage period ("8 Dec 2026 to 7 Jan 2027") stands
+# where the OVRC account would.
+_1PLAN_TIER = re.compile(r"^(\d+) (?:services\s*\|\s*(\d+\.\d\d) each|x (\d+\.\d\d))\s*\|\s*(\S+)$")
+_1PLAN_COVERAGE = re.compile(r"^\d{1,2} [A-Z][a-z]{2} \d{4} to \d{1,2} [A-Z][a-z]{2} \d{4}$")
+_1PLAN_SUBTOTAL = re.compile(r"^(\w[\w ,-]*) subtotal$")
 _1PLAN_AMOUNT = re.compile(r"^-?\$?\d{1,3}(?:,\d{3})*\.\d\d$")
 # The ZIP is missing on some lines ("11013 Lantern Way, Richmond, VA"); the
 # account still lands, unmatchable by ZIP, rather than being dropped.
 _1PLAN_ADDRESS = re.compile(r"^(?P<street>.+?),\s*(?P<city>[^,]+),\s*(?P<state>[A-Z]{2})"
                             r"(?:,\s*(?P<zip>\d{5})(?:-\d{4})?)?$")
 _1PLAN_NOISE = re.compile(r"^(IN\d+|Page \d+ of \d+|SERVICE DETAIL|CLIENT, LOCATION & SERVICE ADDRESS|"
-                          r"OVRC ACCOUNT|AMOUNT|Livewire, LLC)$")
+                          r"OVRC ACCOUNT|COVERAGE|AMOUNT|Livewire, LLC)$")
 _OVRC_MARKS = re.compile(r"\*+")
+_1PLAN_CLIENT_MARKS = re.compile(r"[*+]+$")
 _1PLAN_CONTINUED = re.compile(r"\s+CONTINUED$")
 
 
 def _money(text):
     return float(text.replace("$", "").replace(",", ""))
+
+
+def _ovrc_at(pending):
+    """Where an account's OVRC (or coverage) run starts in the runs drawn
+    before its amount, or None if these runs are not an account."""
+    piped = [n for n, p in enumerate(pending) if "|" in p]
+    if piped:
+        return max(piped)
+    address = [n for n, p in enumerate(pending) if _1PLAN_ADDRESS.match(p)]
+    return max(address) + 1 if address and max(address) + 1 < len(pending) else None
+
+
+_1PLAN_PERIOD = re.compile(r"^\d{1,2}-\d{1,2} ([A-Z][a-z]+ \d{4})$")
+
+
+def invoice_period(data, fmt_key):
+    """'YYYY-MM' the monthly invoice bills for, or None where the document
+    names no month (a one-off plan invoice, any other report). The vendor
+    alerts (scripts/apps-script/) use it to tell which months have arrived."""
+    if fmt_key != "parasol/invoice":
+        return None
+    lines = pdftext.lines(data, FORMATS[fmt_key]["pdf_probe"])
+    for label, value in zip(lines, lines[1:]):
+        month = _1PLAN_PERIOD.match(value) if label == "Billing period" else None
+        if month:
+            return datetime.strptime(month.group(1), "%B %Y").strftime("%Y-%m")
+    return None
 
 
 def parse_parasol_1plan(lines):
@@ -195,9 +232,9 @@ def parse_parasol_1plan(lines):
         head = _1PLAN_TIER.match(lines[i + 1]) if i + 1 < len(lines) else None
         if head:
             # Every page repeats the heading as "<tier>  CONTINUED".
-            tier, rate = _1PLAN_CONTINUED.sub("", line), head.group(2)
+            tier, rate = _1PLAN_CONTINUED.sub("", line), head.group(2) or head.group(3)
             expected.setdefault(tier, {"count": int(head.group(1)), "rate": rate,
-                                       "sku": head.group(3)})
+                                       "sku": head.group(4)})
             seen.setdefault(tier, {"count": 0, "total": 0.0})
             pending = []
             i += 2
@@ -211,8 +248,8 @@ def parse_parasol_1plan(lines):
         if _1PLAN_NOISE.match(line) or tier is None:
             i += 1
             continue
-        if _1PLAN_AMOUNT.match(line) and any("|" in p for p in pending):
-            at = max(n for n, p in enumerate(pending) if "|" in p)
+        at = _ovrc_at(pending) if _1PLAN_AMOUNT.match(line) else None
+        if at is not None:
             # A long OVRC label wraps: its tail is drawn after the OVRC run
             # ("... | Ruth's Chris Steak", "House") and belongs to the label.
             ovrc = " ".join(pending[at:])
@@ -226,6 +263,11 @@ def parse_parasol_1plan(lines):
                    if parts else "")
             subscriber = _OVRC_MARKS.sub("", sub_name).strip()
             label = _OVRC_MARKS.sub("", label).strip()
+            if _1PLAN_COVERAGE.match(ovrc):
+                ovrc, subscriber = "", _1PLAN_CLIENT_MARKS.sub("", names[0]).strip() if names else ""
+            # With no label printed, the location stands in for it, so two
+            # sites of one client at one address still get different keys.
+            label = label or " ".join(names[1:])
             records.append({
                 "SUBSCRIBER": subscriber,
                 "LABEL": label,

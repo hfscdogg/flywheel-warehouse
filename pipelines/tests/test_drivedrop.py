@@ -46,6 +46,27 @@ class Plan(unittest.TestCase):
         self.assertIn(f"raw_vendor.{tabular.table_name('parasol/invoice')}", model)
 
 
+class Read(unittest.TestCase):
+    F = {"id": "a", "name": "IN1.pdf", "md5Checksum": "1", "modifiedTime": "2026-12-13T14:30:00Z"}
+
+    def test_a_refused_file_is_recorded_and_does_not_stop_the_rest(self):
+        # December 2026: one invoice the parser refused raised out of the
+        # loop, and no Parasol file loaded for two weeks.
+        records, info = ingest.read(b"not a pdf", self.F, "parasol/invoice")
+        self.assertEqual((records, info["ok"], info["rows"]), ([], False, 0))
+        self.assertTrue(info["problem"])
+
+    def test_the_month_billed_goes_on_the_file_and_its_rows(self):
+        from pipelines.tests import test_parasol_1plan as one
+        data = one.invoice(one.ENHANCED, one.ESSENTIAL).replace(
+            b"stream\n", b"stream\n" + b"".join(
+                b"BT <" + r.encode().hex().encode() + b"> Tj ET\n"
+                for r in ("Billing period", "1-31 December 2026")), 1)
+        records, info = ingest.read(data, self.F, "parasol/invoice")
+        self.assertEqual((info["ok"], info["rows"], info["period"]), (True, 3, "2026-12"))
+        self.assertEqual({r["INVOICE_PERIOD"] for r in records}, {"2026-12"})
+
+
 class Script(unittest.TestCase):
     def test_the_apps_script_saves_into_the_configured_folders(self):
         import pathlib
