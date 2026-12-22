@@ -64,6 +64,13 @@ class VendorScript(unittest.TestCase):
         for today in ("2026-12-28", "2026-12-31", "2027-01-01", "2027-01-02"):
             self.assertEqual(no_statement(today=today)["sent"], [], today)
 
+    def test_no_vendor_hears_from_us_before_the_agreed_first_day(self):
+        # December's Parasol invoice gone from everywhere is overdue on Dec 28.
+        gone = {"drive": dict(SETTLED["drive"], **{PARASOL: SETTLED["drive"][PARASOL][:1]}),
+                "warehouse": dict(SETTLED["warehouse"], parasol=SETTLED["warehouse"]["parasol"][:1])}
+        self.assertEqual(day(today="2026-12-28", **gone)["sent"], [])
+        self.assertEqual([m["to"] for m in day(today="2027-01-04", **gone)["sent"]], ["accounting@getparasol.com"])
+
     def test_until_live_only_the_owner_gets_a_sample(self):
         got = no_statement(live=False)
         [mail] = got["sent"]

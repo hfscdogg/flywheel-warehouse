@@ -42,6 +42,7 @@ const SEND_TO = 'ap@getlivewire.com';     // where the vendor should send it
 const REMIND_AFTER_DAYS = 10;
 const MAX_EMAILS = 3;                      // per missing document
 const LOAD_WITHIN_DAYS = 3;                // saved to Drive -> in the warehouse
+const FIRST_VENDOR_EMAIL = '2027-01-04';   // none goes out before this day, live or not
 
 const RULES = [
   {
@@ -337,7 +338,7 @@ function checkVendorDocuments() {
         noteOnce('missing:' + id + ':' + next.kind, rule.name + ' for ' + monthName(period)
           + ' is not on file, and the vendor was not emailed this time: ' + next.why + '.');
       }
-      if (next.action !== 'ask') continue;
+      if (next.action !== 'ask' || (live && today < FIRST_VENDOR_EMAIL)) continue;
       const nth = (asked ? asked.count : 0) + 1;
       const email = vendorEmail(rule, period, nth);
       // Counted before it is sent: a crash in between loses one email, the
